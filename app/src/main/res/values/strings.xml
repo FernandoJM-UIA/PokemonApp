@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">pokemonApp</string>
+    <string name="skip">Skip</string>
+    <string name="intro_animation_desc">Intro animation for Pokemon Arena</string>
+</resources>

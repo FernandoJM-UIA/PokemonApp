@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/white"
+    android:fitsSystemWindows="false"> <com.airbnb.lottie.LottieAnimationView
+    android:id="@+id/lottieIntro"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    app:lottie_rawRes="@raw/intro_animation"
+    app:lottie_autoPlay="true"
+    app:lottie_loop="false"
+    android:contentDescription="@string/intro_animation_desc"
+    android:scaleType="centerCrop" /> <Button
+    android:id="@+id/btnSkip"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:text="@string/skip"
+    android:layout_gravity="top|end"
+    android:layout_margin="16dp"
+    android:backgroundTint="?attr/colorPrimary"
+    android:textColor="@android:color/white"
+    android:alpha="0.85" />
+
+</FrameLayout>
