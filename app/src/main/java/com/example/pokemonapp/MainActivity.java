@@ -2,7 +2,6 @@ package com.example.pokemonapp;
 
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.recyclerview.widget.GridLayoutManager;
-import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import android.content.Intent;
@@ -42,6 +41,7 @@ public class MainActivity extends AppCompatActivity {
         }
         if (username == null) username = "Player";
 
+        // IMPORTANT: Ensure this URL is accessible by your emulator/device
         String serverUrl = "http://192.168.1.86:3000";
 
         SocketHandler.setSocket(serverUrl);
@@ -55,6 +55,17 @@ public class MainActivity extends AppCompatActivity {
                 Log.d("Socket", "Connected to server");
             }
         });
+
+        // ⭐ ADDED: Listen for disconnection events (important for debugging)
+        mSocket.on(Socket.EVENT_DISCONNECT, new Emitter.Listener() {
+            @Override
+            public void call(Object... args) {
+                Log.e("Socket", "Disconnected from server!");
+                // Optionally show a toast if the user is stuck here
+                runOnUiThread(() -> Toast.makeText(MainActivity.this, "Lost connection to server.", Toast.LENGTH_LONG).show());
+            }
+        });
+
 
         rvPokemon = findViewById(R.id.rvPokemon);
         btnConfirm = findViewById(R.id.btnConfirm);
@@ -82,17 +93,20 @@ public class MainActivity extends AppCompatActivity {
                 data.put("playerTeam", selectedArray);
                 data.put("mode", battleMode);
                 data.put("username", username);
+
+                // 1. Emit the startBattle event to the server
                 mSocket.emit("startBattle", data);
 
-                // For multiplayer, we go to BattleActivity immediately after sending the team.
-                // The server will hold the battle until a match is found.
-                // For single, the server immediately returns a state update,
-                // but we transition here for consistency.
+                // 2. Transition to BattleActivity immediately
                 Intent i = new Intent(MainActivity.this, BattleActivity.class);
                 i.putExtra("selectedPokemon", selectedArray.toString()); // Pass the team
                 i.putExtra("mode", battleMode); // Pass the mode
                 i.putExtra("username", username); // Pass the username
                 startActivity(i);
+
+                // ⭐ ADDED: Finish this activity so the user cannot easily return to it
+                // while the battle is active.
+                finish();
 
             } catch (JSONException e) {
                 Log.e("MainActivity", "Error creating startBattle data: " + e.getMessage());
@@ -142,8 +156,9 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        // SocketHandler.closeConnection() will be called here
-        // If you want the connection to persist for multiplayer, you might adjust this
-        SocketHandler.closeConnection();
+        // ⭐ REMOVED SocketHandler.closeConnection() here.
+        // We rely on BattleActivity's logic or a later point to close the connection,
+        // as we need it to remain open when transitioning to BattleActivity for the game.
+        // SocketHandler.closeConnection();
     }
 }

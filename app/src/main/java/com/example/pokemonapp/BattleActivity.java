@@ -11,7 +11,6 @@ import android.util.Log;
 import android.util.TypedValue;
 import android.view.LayoutInflater;
 import android.view.View;
-import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -58,8 +57,8 @@ public class BattleActivity extends AppCompatActivity {
     private TextView tvBattleHeader;
     private SharedPreferences prefs;
     private static final String PREFS = "prefs";
-    private static final String KEY_USERNAME = "username"
-            ;
+    private static final String KEY_USERNAME = "username";
+
     // Map to hold references to the UI card views for dynamic updates
     private Map<Integer, BattlePokemonViewHolder> cardViewMap = new HashMap<>();
     private Map<Integer, View> cardRootViewMap = new HashMap<>();
@@ -73,6 +72,8 @@ public class BattleActivity extends AppCompatActivity {
         WAIT_FOR_SERVER
     }
     private BattleState currentState = BattleState.WAIT_FOR_SERVER;
+
+    // Flag to prevent multiple switches in one turn
     private boolean hasSwitchedThisTurn = false;
 
     // Variables to hold the current attack choice
@@ -101,7 +102,9 @@ public class BattleActivity extends AppCompatActivity {
         if (username == null) username = prefs.getString(KEY_USERNAME, "Player");
         if (battleMode == null) battleMode = "single";
         isMultiplayer = battleMode.equals("multi");
-        tvBattleHeader.setText(username + (isMultiplayer ? " vs P2 (Waiting...)" : " vs CPU")); // Updated header
+
+        // Initial header text
+        tvBattleHeader.setText(username + (isMultiplayer ? " vs P2 (Waiting...)" : " vs CPU"));
 
         opponentTeamContainer = findViewById(R.id.opponent_team_container);
         myTeamContainer = findViewById(R.id.my_team_container);
@@ -126,6 +129,7 @@ public class BattleActivity extends AppCompatActivity {
 
         View opponentActiveCardView = cardRootViewMap.get(OPPONENT_ACTIVE_ID);
         if (opponentActiveCardView != null) {
+            // Note: The actual click handler will perform state checks
             opponentActiveCardView.setOnClickListener(v -> handleOpponentCardClick(stateManager.getOpponentActiveIndex()));
         } else {
             Log.e("BattleActivity", "Failed to find opponent active card view for click listener.");
@@ -137,28 +141,24 @@ public class BattleActivity extends AppCompatActivity {
 
 
         // 3. Start Battle Setup
-        // If we are in multiplayer, the "startBattle" was already emitted in MainActivity.
-        // We only check for the single-player scenario in case the MainActivity's logic changes.
         String selectedPokemonJson = getIntent().getStringExtra("selectedPokemon");
-        if (selectedPokemonJson != null && !selectedPokemonJson.isEmpty() && !selectedPokemonJson.equals("[]")) {
-            try {
-                JSONArray array = new JSONArray(selectedPokemonJson);
-                //mSocket.emit("startBattle", array);
-            } catch (Exception e) {
-                Log.e("BattleActivity", "Error parsing selected Pokémon JSON: " + e.getMessage());
-                Toast.makeText(this, "Failed to load team data.", Toast.LENGTH_LONG).show();
-                finish();
-            }
-        } else {
+        if (selectedPokemonJson == null || selectedPokemonJson.isEmpty()) {
             Log.e("BattleActivity", "Intent Extra 'selectedPokemon' is missing or empty.");
             Toast.makeText(this, "No team selection returned. Returning.", Toast.LENGTH_LONG).show();
             finish();
+            return; // Added return here for safety
         }
 
         // 4. Socket Listeners
         mSocket.on("battleStateUpdate", onBattleStateUpdate);
         mSocket.on("battleEnd", onBattleEnd);
         mSocket.on("matchmakingUpdate", onMatchmakingUpdate);
+
+        // ⭐ CRITICAL FIX 1: Set a loading state immediately based on mode.
+        // This prevents the screen from being blank before the first server message arrives.
+        if (tvBattleLog != null) {
+            tvBattleLog.setText(isMultiplayer ? "Waiting for opponent..." : "Waiting for server to start game...");
+        }
 
         updateUI();
     }
@@ -171,6 +171,8 @@ public class BattleActivity extends AppCompatActivity {
                 if (tvBattleLog != null) {
                     tvBattleLog.setText(log);
                 }
+                // Update header while waiting
+                tvBattleHeader.setText(prefs.getString(KEY_USERNAME, "Player") + " vs P2 (Matchmaking...)");
                 // Keep the UI in a waiting state
                 currentState = BattleState.WAIT_FOR_SERVER;
                 updateUI();
@@ -195,9 +197,9 @@ public class BattleActivity extends AppCompatActivity {
         int buttonHeightPx = (int) TypedValue.applyDimension(
                 TypedValue.COMPLEX_UNIT_DIP, buttonHeightDp, getResources().getDisplayMetrics());
 
-        // 2. Set the LayoutParams with the calculated fixed height (buttonHeightPx)
+        // 2. Set the LayoutParams with the calculated fixed height in pixels
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                0, buttonHeightPx, 1.0f); // <-- FIX: Use fixed height here!
+                0, buttonHeightPx, 1.0f);
 
         int margin = 3;
         params.setMargins(margin, margin, margin, margin);
@@ -722,12 +724,8 @@ public class BattleActivity extends AppCompatActivity {
 
                     // Update header for multiplayer
                     boolean isMulti = state.optBoolean("isMultiplayer", false);
-                    if (isMulti) {
-                        String opponentName = state.optString("opponentName", "Opponent");
-                        tvBattleHeader.setText(prefs.getString(KEY_USERNAME, "Player") + " vs " + opponentName);
-                    } else {
-                        tvBattleHeader.setText(prefs.getString(KEY_USERNAME, "Player") + " vs CPU");
-                    }
+                    String opponentName = state.optString("opponentName", "Opponent");
+                    tvBattleHeader.setText(prefs.getString(KEY_USERNAME, "Player") + " vs " + (isMulti ? opponentName : "CPU")); // Consolidated Header Fix
 
                     JSONArray playerTeam = stateManager.getPlayerTeam();
                     JSONArray opponentTeam = state.getJSONArray("opponentTeam");
@@ -747,13 +745,16 @@ public class BattleActivity extends AppCompatActivity {
                     }
 
                     if (playerTurn) {
-                        if(comingFromWait){
+                        // ⭐ CRITICAL FIX 2: Reset hasSwitchedThisTurn if coming from wait OR it's the first turn.
+                        if(comingFromWait || currentTurn == 1){
                             hasSwitchedThisTurn = false;
                         }
                         transitionToChooseAction();
                     } else {
                         currentState = BattleState.WAIT_FOR_SERVER;
-                        if (tvBattleLog != null) tvBattleLog.setText("Opponent's Turn... Waiting for action.");
+                        // ⭐ FIX 3: Use the correct opponent name for the waiting message
+                        String opponentLogName = state.optString("opponentName", "Opponent");
+                        if (tvBattleLog != null) tvBattleLog.setText(opponentLogName + "'s Turn... Waiting for action.");
                         updateUI();
                     }
 
@@ -774,11 +775,13 @@ public class BattleActivity extends AppCompatActivity {
                 Toast.makeText(BattleActivity.this, "Battle Ended. Winner: " + winner, Toast.LENGTH_LONG).show();
                 boolean playerWon = winner.equals("Player");
 
-                endBattle(playerWon);
-
                 if (tvBattleLog != null) {
                     tvBattleLog.setText("BATTLE ENDED: " + result.optString("summary", ""));
                 }
+
+                // ⭐ FIX 4: Delay transition to ResultActivity
+                new android.os.Handler().postDelayed(() -> endBattle(playerWon), 2000);
+
             });
         }
     };
@@ -796,5 +799,6 @@ public class BattleActivity extends AppCompatActivity {
         super.onDestroy();
         mSocket.off("battleStateUpdate", onBattleStateUpdate);
         mSocket.off("battleEnd", onBattleEnd);
+        mSocket.off("matchmakingUpdate", onMatchmakingUpdate); // Added this listener removal
     }
 }
